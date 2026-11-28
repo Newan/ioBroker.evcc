@@ -769,20 +769,23 @@ class Evcc extends utils.Adapter {
      */
     async resumeBatteryMode() {
         const state = await this.getStateAsync('control.batteryMode');
-        if (state && (0, batteryMode_1.isBatteryModeRequest)(state.val) && state.val !== 'off') {
-            this.log.info(`Home battery mode "${state.val}" is set in control.batteryMode, continuing it`);
-            await this.setBatteryMode(state.val);
+        const mode = (0, batteryMode_1.toBatteryModeRequest)(state?.val);
+        if (mode && mode !== 'off') {
+            this.log.info(`Home battery mode "${mode}" is set in control.batteryMode, continuing it`);
+            await this.setBatteryMode(mode);
         }
     }
     /**
      * Setzt den externen Hausakku-Modus in evcc (oder gibt die Steuerung mit off an evcc zurück).
      * evcc setzt den Modus laut API-Dokumentation nach 60 s zurück, der Adapter wiederholt ihn daher alle 30 s.
      *
-     * @param val Wert aus control.batteryMode
+     * @param value value of control.batteryMode (the old name hold is accepted)
      */
-    async setBatteryMode(val) {
-        if (!(0, batteryMode_1.isBatteryModeRequest)(val)) {
-            this.log.warn(`control.batteryMode: invalid value "${String(val)}"`);
+    async setBatteryMode(value) {
+        // old names (hold) are mapped to the current name
+        const val = (0, batteryMode_1.toBatteryModeRequest)(value);
+        if (!val) {
+            this.log.warn(`control.batteryMode: invalid value "${String(value)}"`);
             return;
         }
         this.clearInterval(this.batteryModeTimer);
@@ -890,8 +893,30 @@ class Evcc extends utils.Adapter {
      */
     async ensureStates(base, states) {
         for (const state of states) {
-            await this.extendObjectAsync(`${base}.${state.id}`, { type: 'state', common: state.common, native: {} });
+            const id = `${base}.${state.id}`;
+            await this.extendObjectAsync(id, { type: 'state', common: state.common, native: {} });
+            await this.replaceStatesList(id, state.common.states);
         }
+    }
+    /**
+     * Replaces the value list (common.states) of an object if it differs.
+     *
+     * @param id object id (relative to the instance)
+     * @param states expected value list
+     */
+    async replaceStatesList(id, states) {
+        if (!states || typeof states !== 'object' || Array.isArray(states)) {
+            return;
+        }
+        // extendObject merges common.states and never removes entries, so e.g. the old battery mode `hold`
+        // would stay in the value list
+        const obj = await this.getObjectAsync(id);
+        const current = obj?.common && 'states' in obj.common ? obj.common.states : undefined;
+        if (!obj || JSON.stringify(current) === JSON.stringify(states)) {
+            return;
+        }
+        obj.common.states = states;
+        await this.setObjectAsync(id, obj);
     }
     /**
      * Legt ein Objekt nur einmal pro Laufzeit an bzw. passt es an, wenn sich der State-Typ ändert.

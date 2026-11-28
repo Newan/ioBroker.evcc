@@ -10,6 +10,8 @@ const batteryMode_1 = require("./batteryMode");
 class SendEvcc {
     ip;
     timeout;
+    /** true once evcc rejected the current name of a battery mode (evcc < 0.320 uses `hold`) */
+    legacyBatteryModeNames = false;
     log;
     constructor(ip, timeout, log) {
         this.ip = ip;
@@ -317,17 +319,28 @@ class SendEvcc {
      * @returns external mode reported by evcc ('' = none), or null if the request failed
      */
     async setExternalBatteryMode(mode, quiet = false) {
-        const off = mode === 'off';
-        const url = `http://${this.ip}/api/batterymode${off ? '' : `/${mode}`}`;
-        this.log.debug(`call ${off ? 'DELETE' : 'POST'}: ${url}`);
-        try {
-            const response = await axios_1.default.request({ method: off ? 'delete' : 'post', url, timeout: this.timeout });
-            return (0, batteryMode_1.externalModeFromResponse)(response.data);
+        const names = mode === 'off' ? [''] : (0, batteryMode_1.evccModeNames)(mode, this.legacyBatteryModeNames);
+        for (const [i, name] of names.entries()) {
+            const url = `http://${this.ip}/api/batterymode${name ? `/${name}` : ''}`;
+            const method = name ? 'post' : 'delete';
+            this.log.debug(`call ${method.toUpperCase()}: ${url}`);
+            try {
+                const response = await axios_1.default.request({ method, url, timeout: this.timeout });
+                if (i > 0) {
+                    // evcc only knows the other name (hold was renamed to holddischarge in evcc 0.320)
+                    this.legacyBatteryModeNames = !this.legacyBatteryModeNames;
+                }
+                return (0, batteryMode_1.externalModeFromResponse)(response.data);
+            }
+            catch (error) {
+                if (error?.response?.status === 400 && i < names.length - 1) {
+                    continue;
+                }
+                (quiet ? this.log.debug : this.log.error)(`setExternalBatteryMode failed: ${error.message}`);
+                return null;
+            }
         }
-        catch (error) {
-            (quiet ? this.log.debug : this.log.error)(`setExternalBatteryMode failed: ${error.message}`);
-            return null;
-        }
+        return null;
     }
     /**
      * Switches battery boost of a loadpoint on or off.
