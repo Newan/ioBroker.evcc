@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { currencySymbol, getFieldMeta, stateType, statusCommon } from './units';
+import { currencySymbol, getFieldMeta, stateType, statusCommon, statusFieldKey } from './units';
 
 describe('units => getFieldMeta', () => {
     it('returns unit and role for known numeric fields', () => {
@@ -46,5 +46,27 @@ describe('units => statusCommon', () => {
         assert.deepStrictEqual(statusCommon('circuitsConfig', 'json'), { role: 'json', type: 'string' });
         assert.deepStrictEqual(statusCommon('availableVersion', 'string'), { role: 'text', type: 'string' });
         assert.deepStrictEqual(statusCommon('pvRemaining', 'number'), { role: 'value.timer', type: 'number', unit: 's' });
+    });
+});
+
+describe('units => period statistics (evcc >= 0.320)', () => {
+    it('uses Wh and the currency for the values of last24h / last7d', () => {
+        assert.deepStrictEqual(statusCommon(statusFieldKey('loadpoint.1.status.last24h.energy'), 'number', '€'), {
+            role: 'value.energy',
+            unit: 'Wh',
+            type: 'number',
+        });
+        // the site value pvEnergy is kWh, inside a period statistic it is Wh
+        assert.strictEqual(statusCommon(statusFieldKey('loadpoint.2.status.last7d.pvEnergy'), 'number').unit, 'Wh');
+        assert.strictEqual(statusCommon(statusFieldKey('status.pvEnergy'), 'number').unit, 'kWh');
+        assert.strictEqual(statusCommon(statusFieldKey('loadpoint.1.status.last24h.price'), 'number', 'CHF').unit, 'CHF');
+        assert.strictEqual(
+            statusCommon(statusFieldKey('loadpoint.1.status.last7d.pricePerKWh'), 'number', '€').unit,
+            '€/kWh',
+        );
+    });
+    it('keeps the plain field name outside period statistics', () => {
+        assert.strictEqual(statusFieldKey('status.Grid.power'), 'power');
+        assert.strictEqual(statusFieldKey('loadpoint.1.status.chargePower'), 'chargePower');
     });
 });

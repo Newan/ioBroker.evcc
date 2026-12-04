@@ -82,7 +82,39 @@ export const EVCC_FIELD_META: Readonly<Record<string, EvccFieldMeta>> = {
     tariffCo2Loadpoints: co2,
     sessionCo2PerKWh: co2,
     tariffTemperature: { unit: '°C', role: 'value.temperature' },
+    // values below a period statistic (loadpoint.X.status.last24h.*), see PERIOD_STATS_FIELDS
+    'period.energy': energyWh,
+    'period.pvEnergy': energyWh,
+    'period.batteryEnergy': energyWh,
+    'period.pricePerKWh': pricePerKWh,
+    'period.price': { unit: CURRENCY_PLACEHOLDER, role: 'value' },
 };
+
+/**
+ * Loadpoint fields that evcc (>= 0.320) reports as period statistics object
+ * ({ energy, pvEnergy, batteryEnergy, pricePerKWh, price }). They replace last24hEnergy / last7dEnergy.
+ */
+export const PERIOD_STATS_FIELDS: readonly string[] = ['last24h', 'last7d'];
+
+/** Fields replaced by the period statistics, removed once evcc reports the new ones */
+export const REPLACED_BY_PERIOD_STATS: Readonly<Record<string, string>> = {
+    last24h: 'last24hEnergy',
+    last7d: 'last7dEnergy',
+};
+
+/**
+ * Key for EVCC_FIELD_META of a status state id. Values inside a period statistic get the prefix `period.`,
+ * because e.g. pvEnergy there is Wh, while the site value pvEnergy is kWh.
+ *
+ * @param id state id, e.g. loadpoint.1.status.last24h.pvEnergy or status.pvPower
+ * @returns field key, e.g. period.pvEnergy or pvPower
+ */
+export function statusFieldKey(id: string): string {
+    const parts = id.split('.');
+    const field = parts[parts.length - 1] ?? '';
+    const parent = parts[parts.length - 2] ?? '';
+    return PERIOD_STATS_FIELDS.includes(parent) && parts[parts.length - 3] === 'status' ? `period.${field}` : field;
+}
 
 /**
  * Maps an ISO currency code to a display symbol.

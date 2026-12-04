@@ -109,6 +109,7 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
 - **Values evcc does not report anymore** (e.g. the remaining charging time after charging) are set to empty (`null`).
 - **Scripts from older versions:** since evcc 0.316 `loadpoint.X.status.mode` shows `smart` instead of `pv` / `minpv`.
   Use `loadpoint.X.control.pvControl` to tell the modes apart.
+- `loadpoint.X.status.last24h` / `.last7d` (evcc 0.320 and newer): charged energy of the last 24 hours / 7 days in Wh (`energy`, of it `pvEnergy` from solar and `batteryEnergy` from the home battery) and its cost (`price`, `pricePerKWh`). They replace `last24hEnergy` / `last7dEnergy`.
 - `loadpoint.X.status.planActive` comes from evcc and means "charging according to plan right now", not "a plan is set".
 
 ## Changelog
@@ -117,6 +118,7 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
     ### **WORK IN PROGRESS**
 -->
 ### **WORK IN PROGRESS**
+* (Schimi1983) new: evcc 0.320 statistics `loadpoint.X.status.last24h` / `last7d` as single values with units (energy, solar and battery share, cost) instead of JSON text; the old `last24hEnergy` / `last7dEnergy` are removed
 * (Schimi1983) live values: the adapter uses evcc's live connection (WebSocket) instead of reading everything every 60 s; polling stays as fallback
 * (Schimi1983) only changed values are written (much less load on the ioBroker databases)
 
