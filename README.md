@@ -76,7 +76,7 @@ If evcc controls your home battery, ioBroker can set its mode with `control.batt
 |---|---|
 | `off` | evcc controls the battery itself (default) |
 | `normal` | normal operation |
-| `hold` | the battery is not discharged |
+| `holddischarge` | the battery is not discharged (until evcc 0.319 called `hold` – both names work) |
 | `charge` | the battery is charged from the grid |
 | `holdcharge` | the battery is not charged |
 | `discharge` | the battery is discharged to the grid |
@@ -119,6 +119,7 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
 -->
 ### **WORK IN PROGRESS**
 * (Schimi1983) new: evcc 0.320 statistics `loadpoint.X.status.last24h` / `last7d` as single values with units (energy, solar and battery share, cost) instead of JSON text; the old `last24hEnergy` / `last7dEnergy` are removed
+* (Schimi1983) fix: evcc 0.320 renamed the battery mode `hold` to `holddischarge` – `control.batteryMode` now uses `holddischarge`, `hold` still works and older evcc versions keep working
 * (Schimi1983) live values: the adapter uses evcc's live connection (WebSocket) instead of reading everything every 60 s; polling stays as fallback
 * (Schimi1983) only changed values are written (much less load on the ioBroker databases)
 
