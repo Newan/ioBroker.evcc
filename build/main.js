@@ -52,6 +52,15 @@ const mode_1 = require("./lib/mode");
 /** Anzahl gleichzeitiger setState-Aufrufe beim Schreiben einer Abfrage */
 const WRITE_CONCURRENCY = 50;
 /**
+ * Checks for a plain object (not null, not an array).
+ *
+ * @param value value from evcc
+ * @returns true for { ... }
+ */
+function isPlainObject(value) {
+    return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+/**
  * Felder, die evcc mit einem Wert meldet (null zählt als nicht gemeldet, so meldet die Live-Verbindung entfallene Werte).
  *
  * @param data evcc-Objekt
@@ -839,7 +848,7 @@ class Evcc extends utils.Adapter {
             }
             this.statusIds.add(id);
             const common = obj.common;
-            const expected = (0, units_1.statusCommon)(id.split('.').pop() ?? '', common.type ?? 'mixed', this.currency);
+            const expected = (0, units_1.statusCommon)((0, units_1.statusFieldKey)(id), common.type ?? 'mixed', this.currency);
             if (common.role !== expected.role || common.type !== expected.type) {
                 await this.extendObjectAsync(id, { common: { role: expected.role, type: expected.type } });
             }
@@ -1169,6 +1178,10 @@ class Evcc extends utils.Adapter {
         for (const lpEntry in loaddata) {
             let lpType = typeof loaddata[lpEntry]; // get Type of Variable as String, like string/number/boolean
             let res = loaddata[lpEntry];
+            if (units_1.PERIOD_STATS_FIELDS.includes(lpEntry) && isPlainObject(res)) {
+                await this.setPeriodStats(`loadpoint.${index}.status`, lpEntry, res, writes);
+                continue;
+            }
             if (lpType === 'object') {
                 res = JSON.stringify(res);
             }
@@ -1184,6 +1197,53 @@ class Evcc extends utils.Adapter {
             }, 'extend');
             this.statusIds.add(id);
             writes.push({ id: `loadpoint.${index}.status.${lpEntry}`, val: res });
+        }
+    }
+    /**
+     * Writes a period statistic of a loadpoint (evcc >= 0.320: last24h / last7d) as single values with units.
+     * Replaces the JSON state of earlier adapter versions and the old fields last24hEnergy / last7dEnergy.
+     *
+     * @param scope loadpoint.X.status
+     * @param field last24h or last7d
+     * @param stats { energy, pvEnergy, batteryEnergy, pricePerKWh, price }
+     * @param writes collected writes
+     */
+    async setPeriodStats(scope, field, stats, writes) {
+        const channel = `${scope}.${field}`;
+        if (!this.knownObjects.has(channel)) {
+            // earlier versions stored the whole object as JSON text in a state with the same id
+            const existing = await this.getObjectAsync(channel);
+            if (existing?.type === 'state') {
+                await this.delObjectAsync(channel);
+                this.statusIds.delete(channel);
+                this.clearedIds.delete(channel);
+            }
+            const replaced = `${scope}.${units_1.REPLACED_BY_PERIOD_STATS[field]}`;
+            if (await this.getObjectAsync(replaced)) {
+                await this.delObjectAsync(replaced);
+                this.statusIds.delete(replaced);
+                this.clearedIds.delete(replaced);
+                this.knownObjects.delete(replaced);
+            }
+        }
+        await this.ensureEvccChannel(channel, field === 'last24h' ? 'last 24 hours' : 'last 7 days');
+        for (const [key, value] of Object.entries(stats)) {
+            if (typeof value !== 'number') {
+                continue;
+            }
+            const id = `${channel}.${key}`;
+            await this.ensureObjectOnce(id, {
+                type: 'state',
+                common: {
+                    name: key,
+                    read: true,
+                    write: false,
+                    ...(0, units_1.statusCommon)((0, units_1.statusFieldKey)(id), 'number', this.currency),
+                },
+                native: {},
+            }, 'extend');
+            this.statusIds.add(id);
+            writes.push({ id, val: value });
         }
     }
     /**
