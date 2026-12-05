@@ -16,7 +16,7 @@ import { findObsolete } from './lib/structure';
 import { EvccSocket } from './lib/socket';
 import type { EvccState } from './lib/stateMerge';
 import { WriteCache } from './lib/writeCache';
-import { BATTERY_MODE_REFRESH_MS, isBatteryModeRequest, type BatteryModeRequest } from './lib/batteryMode';
+import { BATTERY_MODE_REFRESH_MS, toBatteryModeRequest, type BatteryModeRequest } from './lib/batteryMode';
 import {
     LOADPOINT_PLAN_STATES,
     loadpointControlStates,
@@ -841,9 +841,10 @@ class Evcc extends utils.Adapter {
      */
     private async resumeBatteryMode(): Promise<void> {
         const state = await this.getStateAsync('control.batteryMode');
-        if (state && isBatteryModeRequest(state.val) && state.val !== 'off') {
-            this.log.info(`Home battery mode "${state.val}" is set in control.batteryMode, continuing it`);
-            await this.setBatteryMode(state.val);
+        const mode = toBatteryModeRequest(state?.val);
+        if (mode && mode !== 'off') {
+            this.log.info(`Home battery mode "${mode}" is set in control.batteryMode, continuing it`);
+            await this.setBatteryMode(mode);
         }
     }
 
@@ -851,11 +852,13 @@ class Evcc extends utils.Adapter {
      * Setzt den externen Hausakku-Modus in evcc (oder gibt die Steuerung mit off an evcc zurück).
      * evcc setzt den Modus laut API-Dokumentation nach 60 s zurück, der Adapter wiederholt ihn daher alle 30 s.
      *
-     * @param val Wert aus control.batteryMode
+     * @param value value of control.batteryMode (the old name hold is accepted)
      */
-    private async setBatteryMode(val: ioBroker.StateValue): Promise<void> {
-        if (!isBatteryModeRequest(val)) {
-            this.log.warn(`control.batteryMode: invalid value "${String(val)}"`);
+    private async setBatteryMode(value: ioBroker.StateValue): Promise<void> {
+        // old names (hold) are mapped to the current name
+        const val = toBatteryModeRequest(value);
+        if (!val) {
+            this.log.warn(`control.batteryMode: invalid value "${String(value)}"`);
             return;
         }
         this.clearInterval(this.batteryModeTimer);
@@ -979,8 +982,31 @@ class Evcc extends utils.Adapter {
      */
     private async ensureStates(base: string, states: readonly StateDefinition[]): Promise<void> {
         for (const state of states) {
-            await this.extendObjectAsync(`${base}.${state.id}`, { type: 'state', common: state.common, native: {} });
+            const id = `${base}.${state.id}`;
+            await this.extendObjectAsync(id, { type: 'state', common: state.common, native: {} });
+            await this.replaceStatesList(id, state.common.states);
         }
+    }
+
+    /**
+     * Replaces the value list (common.states) of an object if it differs.
+     *
+     * @param id object id (relative to the instance)
+     * @param states expected value list
+     */
+    private async replaceStatesList(id: string, states: ioBroker.StateCommon['states']): Promise<void> {
+        if (!states || typeof states !== 'object' || Array.isArray(states)) {
+            return;
+        }
+        // extendObject merges common.states and never removes entries, so e.g. the old battery mode `hold`
+        // would stay in the value list
+        const obj = await this.getObjectAsync(id);
+        const current = obj?.common && 'states' in obj.common ? obj.common.states : undefined;
+        if (!obj || JSON.stringify(current) === JSON.stringify(states)) {
+            return;
+        }
+        (obj.common as ioBroker.StateCommon).states = states;
+        await this.setObjectAsync(id, obj);
     }
 
     /**

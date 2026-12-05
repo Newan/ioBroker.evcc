@@ -1,11 +1,13 @@
 //Funktionen zum sterun von evcc
 import axios from 'axios';
 import type { EvccAlwaysCharge, EvccMode } from './mode';
-import { externalModeFromResponse, type BatteryModeRequest } from './batteryMode';
+import { evccModeNames, externalModeFromResponse, type BatteryModeRequest } from './batteryMode';
 
 export class SendEvcc {
     private readonly ip: string;
     private readonly timeout: number;
+    /** true once evcc rejected the current name of a battery mode (evcc < 0.320 uses `hold`) */
+    private legacyBatteryModeNames = false;
     private readonly log: {
         log: (text: string) => void;
         silly: (text: string) => void;
@@ -337,17 +339,29 @@ export class SendEvcc {
      * @returns external mode reported by evcc ('' = none), or null if the request failed
      */
     async setExternalBatteryMode(mode: BatteryModeRequest, quiet = false): Promise<string | null> {
-        const off = mode === 'off';
-        const url = `http://${this.ip}/api/batterymode${off ? '' : `/${mode}`}`;
-        this.log.debug(`call ${off ? 'DELETE' : 'POST'}: ${url}`);
-        try {
-            const response = await axios.request({ method: off ? 'delete' : 'post', url, timeout: this.timeout });
-            return externalModeFromResponse(response.data);
-        } catch (error: any) {
-            (quiet ? this.log.debug : this.log.error)(`setExternalBatteryMode failed: ${error.message}`);
-            return null;
+        const names = mode === 'off' ? [''] : evccModeNames(mode, this.legacyBatteryModeNames);
+        for (const [i, name] of names.entries()) {
+            const url = `http://${this.ip}/api/batterymode${name ? `/${name}` : ''}`;
+            const method = name ? 'post' : 'delete';
+            this.log.debug(`call ${method.toUpperCase()}: ${url}`);
+            try {
+                const response = await axios.request({ method, url, timeout: this.timeout });
+                if (i > 0) {
+                    // evcc only knows the other name (hold was renamed to holddischarge in evcc 0.320)
+                    this.legacyBatteryModeNames = !this.legacyBatteryModeNames;
+                }
+                return externalModeFromResponse(response.data);
+            } catch (error: any) {
+                if (error?.response?.status === 400 && i < names.length - 1) {
+                    continue;
+                }
+                (quiet ? this.log.debug : this.log.error)(`setExternalBatteryMode failed: ${error.message}`);
+                return null;
+            }
         }
+        return null;
     }
+
 
     /**
      * Switches battery boost of a loadpoint on or off.
