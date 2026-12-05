@@ -1,6 +1,6 @@
 {
   "name": "iobroker.evcc",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "description": "Show and control evcc (solar charging of electric cars, home battery) with live values",
   "author": {
     "name": "Newan",

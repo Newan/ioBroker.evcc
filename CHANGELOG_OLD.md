@@ -1,4 +1,7 @@
 # Older changes
+## 0.2.10 (2026-07-15)
+* (arteck) add configurable weather forcast grid
+
 ## 0.2.9 (2026-07-15)
 * (arteck) add grid request
 

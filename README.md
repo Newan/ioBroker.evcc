@@ -117,7 +117,7 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
     Placeholder for the next version (at the beginning of the line):
     ### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.3.4 (2026-12-05)
 * (Schimi1983) new: evcc 0.320 statistics `loadpoint.X.status.last24h` / `last7d` as single values with units (energy, solar and battery share, cost) instead of JSON text; the old `last24hEnergy` / `last7dEnergy` are removed
 * (Schimi1983) fix: evcc 0.320 renamed the battery mode `hold` to `holddischarge` – `control.batteryMode` now uses `holddischarge`, `hold` still works and older evcc versions keep working
 * (Schimi1983) live values: the adapter uses evcc's live connection (WebSocket) instead of reading everything every 60 s; polling stays as fallback
@@ -163,9 +163,6 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
 * (Schimi1983) support evcc 0.316 mode redesign: new `control.smart` and `control.alwaysCharge`, `pvControl` reflects the evcc mode
 * (Schimi1983) fix: request timeout was sent as POST body and never applied
 * (arteck) Dependencies have been updated
-
-### 0.2.10 (2026-07-15)
-* (arteck) add configurable weather forcast grid
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 
