@@ -19,10 +19,10 @@ export interface SocketLike {
 
 /** Timer functions, the adapter passes its own so they are cleared on unload */
 export interface SocketTimers {
-    setTimeout(cb: () => void, ms: number): unknown;
-    clearTimeout(handle: unknown): void;
-    setInterval(cb: () => void, ms: number): unknown;
-    clearInterval(handle: unknown): void;
+    setTimeout: (cb: () => void, ms: number) => unknown;
+    clearTimeout: (handle: unknown) => void;
+    setInterval: (cb: () => void, ms: number) => unknown;
+    clearInterval: (handle: unknown) => void;
 }
 
 /** Callbacks of the live connection */
