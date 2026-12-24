@@ -112,6 +112,10 @@ class Evcc extends utils.Adapter {
     structureSyncPending = true;
     /** Externer Hausakku-Modus, den der Adapter wiederholt an evcc sendet (evcc setzt ihn nach 60 s zurück) */
     batteryModeTimer = undefined;
+    /** Requested external battery mode, off = evcc controls the battery */
+    batteryMode = 'off';
+    /** Control states written by users or scripts (ack = false) that were not confirmed yet */
+    unconfirmed = new Set();
     /** Live-Verbindung (WebSocket): evcc schickt Änderungen sofort, die Abfrage per REST ist dann nur Rückfall */
     socket = undefined;
     /** zuletzt von evcc per WebSocket erhaltener Gesamtzustand, wird gebündelt verarbeitet */
@@ -199,7 +203,12 @@ class Evcc extends utils.Adapter {
      * @param obj message from admin
      */
     async onMessage(obj) {
-        if (!obj || typeof obj !== 'object' || obj.command !== 'testConnection' || !obj.callback) {
+        if (!obj || typeof obj !== 'object' || !obj.callback) {
+            return;
+        }
+        if (obj.command !== 'testConnection') {
+            // the sender waits for an answer, also to a command the adapter does not know
+            this.sendTo(obj.from, obj.command, { error: 'unknown command' }, obj.callback);
             return;
         }
         const reply = (response) => {
@@ -255,6 +264,13 @@ class Evcc extends utils.Adapter {
      * @param writes gesammelte State-Werte
      */
     async flushStates(writes) {
+        for (const write of writes) {
+            // every command has to be confirmed: a value that evcc does not report (e.g. alwaysCharge with an
+            // older evcc) is confirmed as null = unknown, otherwise the state would stay unacknowledged forever
+            if (this.unconfirmed.delete(write.id) && write.val === undefined) {
+                write.val = null;
+            }
+        }
         // Felder, die evcc nicht liefert (undefined), nicht schreiben
         // unveränderte Werte nicht erneut schreiben
         const valid = writes.filter(w => w.val !== undefined && this.writeCache.update(w.id, w.val));
@@ -286,13 +302,18 @@ class Evcc extends utils.Adapter {
             return;
         }
         // von außen (Nutzer, Skript) geänderter Wert: beim nächsten Abgleich mit evcc wieder schreiben
+        // (auch wenn evcc den Wert schon hat, sonst bliebe der Befehl unbestätigt)
         const relativeId = id.slice(this.namespace.length + 1);
-        if (!this.writeCache.matches(relativeId, state.val)) {
+        if (!state.ack || !this.writeCache.matches(relativeId, state.val)) {
             this.writeCache.forget(relativeId);
         }
         if (state.ack) {
             return;
         } // nur auf manuelle Änderungen reagieren
+        if (!relativeId.includes('.plan.')) {
+            // plan values may be prepared without an active plan, they are confirmed by their handlers
+            this.unconfirmed.add(relativeId);
+        }
         const idParts = id.split('.');
         // Erwartete Formate (absolut):
         // 4 Teile: <adapter>.<instance>.<channel>.<action>
@@ -485,6 +506,11 @@ class Evcc extends utils.Adapter {
         const active = action === 'active' ? true : (await this.getStateAsync(`${base}.active`))?.val === true;
         if (!active) {
             // Plan nicht aktiv: Wert nur übernehmen, wird beim Aktivieren verwendet
+            await this.setStateAsync(`${base}.${action}`, { val, ack: true });
+            return;
+        }
+        if (action === (useVehicle ? 'energy' : 'soc')) {
+            // the active plan does not use this value (soc plan of a vehicle / energy plan): only store it
             await this.setStateAsync(`${base}.${action}`, { val, ack: true });
             return;
         }
@@ -783,6 +809,10 @@ class Evcc extends utils.Adapter {
             this.log.info(`Home battery mode "${mode}" is set in control.batteryMode, continuing it`);
             await this.setBatteryMode(mode);
         }
+        else if (state && (!mode || !state.ack)) {
+            // written while the adapter was stopped
+            await this.setStateAsync('control.batteryMode', 'off', true);
+        }
     }
     /**
      * Setzt den externen Hausakku-Modus in evcc (oder gibt die Steuerung mit off an evcc zurück).
@@ -795,36 +825,65 @@ class Evcc extends utils.Adapter {
         const val = (0, batteryMode_1.toBatteryModeRequest)(value);
         if (!val) {
             this.log.warn(`control.batteryMode: invalid value "${String(value)}"`);
+            await this.setStateAsync('control.batteryMode', this.batteryMode, true);
             return;
         }
         this.clearInterval(this.batteryModeTimer);
         this.batteryModeTimer = undefined;
+        this.batteryMode = val;
         const result = await this.evcc.setExternalBatteryMode(val);
-        if (result === null) {
+        if (this.stopping || this.batteryMode !== val) {
+            return; // replaced by a newer request in the meantime
+        }
+        if (result === null && val !== 'off') {
             // evcc nicht erreichbar: Wunsch merken und weiter versuchen
-            if (val !== 'off') {
-                this.startBatteryModeRefresh(val);
-            }
+            this.startBatteryModeRefresh(val, false);
             return;
         }
-        if (val !== 'off' && result !== val) {
-            this.log.warn(`evcc did not accept home battery mode "${val}" – a battery that evcc can control is required`);
+        // off is confirmed even if evcc is not reachable: without repetition evcc drops the mode after 60 s
+        if (await this.confirmBatteryMode(val, result)) {
+            this.startBatteryModeRefresh(val, true);
+        }
+    }
+    /**
+     * Confirms control.batteryMode after an answer from evcc, with off if evcc did not accept the mode.
+     *
+     * @param mode requested mode
+     * @param result external mode reported by evcc
+     * @returns true if the mode has to be repeated
+     */
+    async confirmBatteryMode(mode, result) {
+        if (mode !== 'off' && result !== mode) {
+            this.log.warn(`evcc did not accept home battery mode "${mode}" – a battery that evcc can control is required`);
+            this.batteryMode = 'off';
             await this.setStateAsync('control.batteryMode', 'off', true);
-            return;
+            return false;
         }
-        this.log.info(val === 'off' ? 'Home battery is controlled by evcc again' : `Home battery mode set to "${val}"`);
-        await this.setStateAsync('control.batteryMode', val, true);
-        if (val !== 'off') {
-            this.startBatteryModeRefresh(val);
-        }
+        this.log.info(mode === 'off' ? 'Home battery is controlled by evcc again' : `Home battery mode set to "${mode}"`);
+        await this.setStateAsync('control.batteryMode', mode, true);
+        // a newer request may have arrived while writing
+        return mode !== 'off' && this.batteryMode === mode && !this.stopping;
     }
     /**
      * Wiederholt den externen Hausakku-Modus regelmäßig, damit evcc ihn nicht zurücksetzt.
      *
      * @param mode aktiver Modus
+     * @param confirmed false if evcc was not reachable: the first answer confirms or rejects the mode
      */
-    startBatteryModeRefresh(mode) {
-        this.batteryModeTimer = this.setInterval(() => void this.evcc.setExternalBatteryMode(mode, true), batteryMode_1.BATTERY_MODE_REFRESH_MS);
+    startBatteryModeRefresh(mode, confirmed) {
+        const refresh = async () => {
+            const result = await this.evcc.setExternalBatteryMode(mode, true);
+            if (confirmed || result === null || this.stopping || this.batteryMode !== mode) {
+                return;
+            }
+            confirmed = true;
+            if (!(await this.confirmBatteryMode(mode, result)) && this.batteryMode === 'off') {
+                this.clearInterval(this.batteryModeTimer);
+                this.batteryModeTimer = undefined;
+            }
+        };
+        this.clearInterval(this.batteryModeTimer);
+        this.batteryModeTimer = this.setInterval(() => void refresh(), batteryMode_1.BATTERY_MODE_REFRESH_MS);
     }
     /**
      * Gleicht beim Start alle vorhandenen Status-Objekte an die aktuellen Rollen/Typen an und merkt sie sich.
@@ -979,6 +1038,13 @@ class Evcc extends utils.Adapter {
      * @param writes Sammlung der zu schreibenden Werte
      */
     async writeEvccState(path, name, value, writes) {
+        if (value === null) {
+            // no value: empty an existing state, but do not create one with a guessed type
+            if (this.statusIds.has(path)) {
+                writes.push({ id: path, val: null });
+            }
+            return;
+        }
         const valueType = typeof value;
         await this.ensureEvccState(path, name, valueType);
         writes.push({ id: path, val: valueType === 'object' ? JSON.stringify(value) : value });
@@ -1030,8 +1096,12 @@ class Evcc extends utils.Adapter {
         // Haben alle Ladepunkte denselben Wert, wird dieser angezeigt, sonst bleibt der State unverändert.
         if (!('smartCostLimit' in daten) && Array.isArray(daten.loadpoints) && daten.loadpoints.length > 0) {
             const limits = daten.loadpoints.map(lp => lp.smartCostLimit ?? 0);
-            if (limits.every(limit => limit === limits[0])) {
-                writes.push({ id: tools_1.EVCC_CONTROL_MAPPING.smartCostLimit, val: limits[0] });
+            const same = limits.every(limit => limit === limits[0]);
+            writes.push({ id: tools_1.EVCC_CONTROL_MAPPING.smartCostLimit, val: same ? limits[0] : undefined });
+        }
+        for (const key of ['bufferSoc', 'bufferStartSoc', 'prioritySoc']) {
+            if (!(key in daten)) {
+                writes.push({ id: tools_1.EVCC_CONTROL_MAPPING[key], val: undefined });
             }
         }
         for (const [lpEntry, lpData] of Object.entries(daten)) {
@@ -1149,12 +1219,11 @@ class Evcc extends utils.Adapter {
         // Mode: evcc >= 0.316.0 reports smart + alwaysCharge, older versions pv/minpv
         this.smartModeApi = (0, mode_1.hasSmartModeApi)(loadpoint);
         const pvControl = (0, mode_1.toPvControl)(loadpoint.mode, loadpoint.alwaysCharge);
-        if (pvControl !== null) {
-            writes.push({ id: `${control}.pvControl`, val: pvControl });
-        }
-        if ((0, mode_1.isAlwaysChargeValue)(loadpoint.alwaysCharge)) {
-            writes.push({ id: `${control}.alwaysCharge`, val: loadpoint.alwaysCharge });
-        }
+        writes.push({ id: `${control}.pvControl`, val: pvControl ?? undefined });
+        writes.push({
+            id: `${control}.alwaysCharge`,
+            val: (0, mode_1.isAlwaysChargeValue)(loadpoint.alwaysCharge) ? loadpoint.alwaysCharge : undefined,
+        });
         // Ladeplan am Ladepunkt: aktiv immer, Werte nur bei gesetztem Plan (vorbereitete Werte bleiben stehen)
         const plan = (0, plan_1.resolveLoadpointPlan)(loadpoint, vehicles);
         writes.push({ id: `${control}.plan.active`, val: plan.active });
@@ -1176,6 +1245,9 @@ class Evcc extends utils.Adapter {
     }
     async setStatusLoadPoint(loaddata, index, writes) {
         for (const lpEntry in loaddata) {
+            if (loaddata[lpEntry] === null || loaddata[lpEntry] === undefined) {
+                continue; // no value: clearMissing() empties the state if it exists
+            }
             let lpType = typeof loaddata[lpEntry]; // get Type of Variable as String, like string/number/boolean
             let res = loaddata[lpEntry];
             if (units_1.PERIOD_STATS_FIELDS.includes(lpEntry) && isPlainObject(res)) {
