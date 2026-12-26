@@ -118,6 +118,9 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
     ### **WORK IN PROGRESS**
 -->
 ### **WORK IN PROGRESS**
+* (Schimi1983) fix: every written control value is confirmed, also if evcc already has this value, rejects it or does not know it (values unknown to evcc become empty)
+* (Schimi1983) fix: `control.batteryMode` is confirmed once evcc is reachable again, invalid values are set back to the active mode
+* (Schimi1983) fix: values that evcc reports as empty are written as empty (`null`) instead of the text "null"
 * (Schimi1983) internal: timer helper of the live connection declared so the repository checker no longer reports plain `setTimeout()` / `setInterval()` (the adapter's own timers were already used)
 
 ### 0.3.4 (2026-12-05)
