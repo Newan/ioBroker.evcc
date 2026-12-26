@@ -18,7 +18,7 @@
     "url": "https://github.com/Newan/ioBroker.evcc"
   },
   "dependencies": {
-    "@iobroker/adapter-core": "^3.4.3",
+    "@iobroker/adapter-core": "^3.5.0",
     "axios": "^1.21.1"
   },
   "engines": {
