@@ -12,6 +12,7 @@ import {
 import type { Loadpoint } from './lib/loadpoint';
 import { currencySymbol, PERIOD_STATS_FIELDS, REPLACED_BY_PERIOD_STATS, statusCommon, statusFieldKey } from './lib/units';
 import { findMissing, statusKeyOf } from './lib/stale';
+import { isObsoleteForecast, unifyForecast } from './lib/forecast';
 import { findObsolete } from './lib/structure';
 import { EvccSocket } from './lib/socket';
 import type { EvccState } from './lib/stateMerge';
@@ -976,6 +977,10 @@ class Evcc extends utils.Adapter {
             if (!statusKeyOf(id)) {
                 continue;
             }
+            if (isObsoleteForecast(id)) {
+                await this.delObjectAsync(id);
+                continue;
+            }
             if (obj.type === 'channel' && (obj.common as { role?: string }).role !== undefined) {
                 // Kanäle haben keine State-Rolle (ältere Versionen setzten role: value)
                 const { role: _role, ...common } = obj.common as ioBroker.ChannelCommon & { role?: string };
@@ -1189,7 +1194,7 @@ class Evcc extends utils.Adapter {
             if (typeof forecastData === 'object') {
                 const basePath = 'status.Forecast';
                 await this.ensureEvccChannel(basePath, 'Forecast');
-                await this.writeEvccNestedObject(basePath, forecastData as Record<string, any>, writes);
+                await this.writeEvccNestedObject(basePath, unifyForecast(forecastData as Record<string, any>), writes);
             } else {
                 await this.writeEvccState('status.forecast', 'forecast', forecastData, writes);
             }

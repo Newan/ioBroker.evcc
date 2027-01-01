@@ -37,6 +37,13 @@ class FakeAdapter {
         this.objects.set(id, { ...old, ...obj, common: { ...old?.common, ...obj.common } });
         return Promise.resolve();
     }
+    getAdapterObjectsAsync(): Promise<Record<string, unknown>> {
+        return Promise.resolve(Object.fromEntries([...this.objects].map(([id, obj]) => [`evcc.0.${id}`, obj])));
+    }
+    delObjectAsync(id: string): Promise<void> {
+        this.objects.delete(id);
+        return Promise.resolve();
+    }
     setObjectNotExistsAsync(id: string, obj: any): Promise<void> {
         return this.objects.has(id) ? Promise.resolve() : this.extendObjectAsync(id, obj);
     }
@@ -224,5 +231,39 @@ describe('main: empty values', () => {
         assert.deepEqual(adapter.states.get('status.Grid.Power'), { val: null, ack: true });
         assert.equal(adapter.objects.get('status.Grid.Power').common.type, 'number');
         assert.equal(adapter.objects.has('status.Grid.Energy'), false);
+    });
+});
+
+describe('main: solar forecast of evcc 0.322', () => {
+    const today = { energy: 5000, complete: true };
+    const series = [
+        [1798758000, 0],
+        [1798758900, 120],
+    ];
+    const forecast = { solar: series, solarDetails: { scale: 1.1, days: [{ ts: 1798758000, energy: 7000, complete: true }] } };
+
+    it('keeps the data points of older evcc versions up to date', async () => {
+        const adapter = createAdapter();
+        adapter.config.weatherForecast = true;
+        await adapter.setStatusEvcc({ forecast: { solar: { scale: 1, today, tomorrow: today, timeseries: series } } });
+        await adapter.setStatusEvcc({ forecast });
+        const value = (id: string): any => adapter.states.get(`status.Forecast.Solar.${id}`).val;
+        assert.deepEqual(JSON.parse(value('today')), { energy: 7000, complete: true });
+        assert.deepEqual(JSON.parse(value('tomorrow')), { energy: 0, complete: false });
+        assert.deepEqual(JSON.parse(value('timeseries')), series);
+        assert.equal(value('scale'), 1.1);
+        assert.equal(adapter.objects.has('status.Forecast.Solar.0'), false);
+        assert.equal(adapter.objects.has('status.Forecast.SolarDetails'), false);
+    });
+
+    it('removes the objects created by earlier adapter versions at start', async () => {
+        const adapter = createAdapter();
+        const state = { type: 'state', common: { type: 'string', role: 'json' } };
+        adapter.objects.set('status.Forecast.Solar.0', state);
+        adapter.objects.set('status.Forecast.SolarDetails', { type: 'channel', common: {} });
+        adapter.objects.set('status.Forecast.SolarDetails.days', state);
+        adapter.objects.set('status.Forecast.Solar.today', state);
+        await adapter.alignStatusObjects();
+        assert.deepEqual([...adapter.objects.keys()], ['status.Forecast.Solar.today']);
     });
 });

@@ -118,6 +118,7 @@ Set `time` and `soc`/`energy` first, then `active = true`. The same works per ve
     ### **WORK IN PROGRESS**
 -->
 ### **WORK IN PROGRESS**
+* (Schimi1983) fix: solar forecast of evcc 0.322 – the data points below `status.Forecast.Solar` (`today`, `tomorrow`, `dayAfterTomorrow`, `scale`, `timeseries`) are updated again, `days` contains all forecast days; if "adjust forecast to real production" is active in evcc, the values are already adjusted
 * (Schimi1983) fix: every written control value is confirmed, also if evcc already has this value, rejects it or does not know it (values unknown to evcc become empty)
 * (Schimi1983) fix: `control.batteryMode` is confirmed once evcc is reachable again, invalid values are set back to the active mode
 * (Schimi1983) fix: values that evcc reports as empty are written as empty (`null`) instead of the text "null"

@@ -41,6 +41,7 @@ const axios_1 = __importDefault(require("axios"));
 const tools_1 = require("./lib/tools");
 const units_1 = require("./lib/units");
 const stale_1 = require("./lib/stale");
+const forecast_1 = require("./lib/forecast");
 const structure_1 = require("./lib/structure");
 const socket_1 = require("./lib/socket");
 const writeCache_1 = require("./lib/writeCache");
@@ -896,6 +897,10 @@ class Evcc extends utils.Adapter {
             if (!(0, stale_1.statusKeyOf)(id)) {
                 continue;
             }
+            if ((0, forecast_1.isObsoleteForecast)(id)) {
+                await this.delObjectAsync(id);
+                continue;
+            }
             if (obj.type === 'channel' && obj.common.role !== undefined) {
                 // Kanäle haben keine State-Rolle (ältere Versionen setzten role: value)
                 const { role: _role, ...common } = obj.common;
@@ -1082,7 +1087,7 @@ class Evcc extends utils.Adapter {
             if (typeof forecastData === 'object') {
                 const basePath = 'status.Forecast';
                 await this.ensureEvccChannel(basePath, 'Forecast');
-                await this.writeEvccNestedObject(basePath, forecastData, writes);
+                await this.writeEvccNestedObject(basePath, (0, forecast_1.unifyForecast)(forecastData), writes);
             }
             else {
                 await this.writeEvccState('status.forecast', 'forecast', forecastData, writes);
