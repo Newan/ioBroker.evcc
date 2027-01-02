@@ -35,6 +35,10 @@ export const EVCC_FIELD_META: Readonly<Record<string, EvccFieldMeta>> = {
     residualPower: power,
     enableThreshold: power,
     disableThreshold: power,
+    gridExportLimit: power,
+    gridPeak: power,
+    gridPeakBaseline: power,
+    gridPeakTarget: power,
     // energy
     chargedEnergy: energyWh,
     sessionEnergy: energyWh,

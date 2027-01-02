@@ -8,6 +8,12 @@ describe('units => getFieldMeta', () => {
         assert.deepStrictEqual(getFieldMeta('chargeTotalImport', 'number'), { role: 'value.energy', unit: 'kWh' });
         assert.deepStrictEqual(getFieldMeta('vehicleSoc', 'number'), { role: 'value.battery', unit: '%' });
     });
+    it('knows the grid peak values of evcc 0.322', () => {
+        for (const field of ['gridPeak', 'gridPeakBaseline', 'gridPeakTarget', 'gridExportLimit']) {
+            assert.deepStrictEqual(getFieldMeta(field, 'number'), { role: 'value.power', unit: 'W' });
+        }
+        assert.deepStrictEqual(getFieldMeta('gridPeakDays', 'object'), { role: 'json' });
+    });
     it('replaces the currency placeholder', () => {
         assert.deepStrictEqual(getFieldMeta('tariffGrid', 'number', '€'), { role: 'value', unit: '€/kWh' });
         assert.deepStrictEqual(getFieldMeta('sessionPrice', 'number', 'CHF'), { role: 'value', unit: 'CHF' });
