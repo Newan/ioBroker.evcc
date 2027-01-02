@@ -34,6 +34,10 @@ exports.EVCC_FIELD_META = {
     residualPower: power,
     enableThreshold: power,
     disableThreshold: power,
+    gridExportLimit: power,
+    gridPeak: power,
+    gridPeakBaseline: power,
+    gridPeakTarget: power,
     // energy
     chargedEnergy: energyWh,
     sessionEnergy: energyWh,

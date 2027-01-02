@@ -234,6 +234,35 @@ describe('main: empty values', () => {
     });
 });
 
+describe('main: changed types and units', () => {
+    it('adapts the object if evcc changes the type of a value', async () => {
+        // batteryGridDischarge: boolean up to evcc 0.322, off/solar/on is planned (evcc-io/evcc#37770)
+        const id = 'status.batteryGridDischarge';
+        const created = createAdapter();
+        await created.setStatusEvcc({ batteryGridDischarge: true });
+        // both while the adapter is running and after a restart
+        const restarted = createAdapter();
+        restarted.objects = structuredClone(created.objects);
+        await restarted.alignStatusObjects();
+        for (const adapter of [created, restarted]) {
+            assert.equal(adapter.objects.get(id).common.type, 'boolean');
+            await adapter.setStatusEvcc({ batteryGridDischarge: 'solar' });
+            const { type, role } = adapter.objects.get(id).common;
+            assert.deepEqual({ type, role }, { type: 'string', role: 'text' });
+            assert.deepEqual(adapter.states.get(id), { val: 'solar', ack: true });
+        }
+    });
+
+    it('adds the unit to objects created by earlier adapter versions', async () => {
+        const adapter = createAdapter();
+        adapter.objects.set('status.gridPeak', { type: 'state', common: { type: 'number', role: 'value' } });
+        await adapter.alignStatusObjects();
+        await adapter.setStatusEvcc({ gridPeak: 7772 });
+        const { role, unit } = adapter.objects.get('status.gridPeak').common;
+        assert.deepEqual({ role, unit }, { role: 'value.power', unit: 'W' });
+    });
+});
+
 describe('main: solar forecast of evcc 0.322', () => {
     const today = { energy: 5000, complete: true };
     const series = [
